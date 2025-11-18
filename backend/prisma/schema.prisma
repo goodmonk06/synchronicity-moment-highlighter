@@ -1,0 +1,81 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Represents a single event (post, ritual, dream log, etc.) with extracted symbols
+model SymbolEvent {
+  id                    String   @id @default(cuid())
+  communityId           String
+  sourceType            SourceType
+  sourceRef             String   // Reference to the original content (e.g., post ID)
+  timestamp             DateTime
+  text                  String   @db.Text
+  extractedSymbols      Json     // Array of symbols like ["moon", "door", "river"]
+  meta                  Json?    // Additional metadata
+  embedding             Decimal[]? @db.Decimal(65, 30) // Optional vector embedding for similarity
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  synchronicityLinks    SynchronicityLink[]
+
+  @@index([communityId, timestamp])
+  @@index([sourceType])
+  @@map("symbol_events")
+}
+
+enum SourceType {
+  POST
+  RITUAL
+  DREAM_LOG
+  OTHER
+}
+
+// Represents a cluster of related events showing synchronicity
+model SynchronicityCluster {
+  id                    String   @id @default(cuid())
+  communityId           String
+  windowStart           DateTime
+  windowEnd             DateTime
+  themeKeywords         Json     // Array of dominant themes/symbols in this cluster
+  score                 Float    // Synchronicity score (0-1)
+  summary               String?  @db.Text // Optional LLM-generated summary
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  links                 SynchronicityLink[]
+
+  @@index([communityId, createdAt(sort: Desc)])
+  @@index([score(sort: Desc)])
+  @@map("synchronicity_clusters")
+}
+
+// Links events to clusters (many-to-many)
+model SynchronicityLink {
+  id                    String   @id @default(cuid())
+  clusterId             String
+  symbolEventId         String
+  contributionScore     Float    // How much this event contributes to the cluster (0-1)
+
+  createdAt             DateTime @default(now())
+
+  // Relations
+  cluster               SynchronicityCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  symbolEvent           SymbolEvent @relation(fields: [symbolEventId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, symbolEventId])
+  @@index([clusterId])
+  @@index([symbolEventId])
+  @@map("synchronicity_links")
+}
