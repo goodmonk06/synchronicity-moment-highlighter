@@ -3,22 +3,32 @@
   "version": "1.0.0",
   "description": "Synchronicity detection backend API",
   "main": "dist/index.js",
+  "bin": {
+    "sync-cli": "./dist/cli/index.js"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "vitest",
-    "test:coverage": "vitest --coverage",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
+    "lint": "echo 'Add eslint config if needed'",
+    "format": "echo 'Add prettier config if needed'",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "db:reset": "tsx src/cli/index.ts db reset --confirm",
+    "cli": "tsx src/cli/index.ts"
   },
   "dependencies": {
     "@fastify/cors": "^9.0.1",
     "@fastify/env": "^4.4.0",
     "@prisma/client": "^5.19.0",
+    "commander": "^12.1.0",
     "dotenv": "^16.4.5",
     "fastify": "^4.28.1",
     "openai": "^4.56.0",

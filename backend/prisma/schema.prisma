@@ -10,6 +10,28 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Community configuration and settings
+model Community {
+  id                    String   @id @default(cuid())
+  name                  String
+  slug                  String   @unique
+  description           String?  @db.Text
+  settings              Json     @default("{}")  // Clustering settings, thresholds, etc.
+  metadata              Json     @default("{}")
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  symbolEvents          SymbolEvent[]
+  clusters              SynchronicityCluster[]
+  symbolDefinitions     SymbolDefinition[]
+  notificationRules     NotificationRule[]
+
+  @@index([slug])
+  @@map("communities")
+}
+
 // Represents a single event (post, ritual, dream log, etc.) with extracted symbols
 model SymbolEvent {
   id                    String   @id @default(cuid())
@@ -21,15 +43,18 @@ model SymbolEvent {
   extractedSymbols      Json     // Array of symbols like ["moon", "door", "river"]
   meta                  Json?    // Additional metadata
   embedding             Decimal[]? @db.Decimal(65, 30) // Optional vector embedding for similarity
+  processingStatus      ProcessingStatus @default(PENDING)
 
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
   // Relations
+  community             Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
   synchronicityLinks    SynchronicityLink[]
 
   @@index([communityId, timestamp])
   @@index([sourceType])
+  @@index([processingStatus])
   @@map("symbol_events")
 }
 
@@ -37,7 +62,46 @@ enum SourceType {
   POST
   RITUAL
   DREAM_LOG
+  JOURNAL
+  VISION
+  MEDITATION
   OTHER
+}
+
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ClusterStatus {
+  ACTIVE
+  ARCHIVED
+  HIGHLIGHTED
+}
+
+enum FeedbackType {
+  ACCURATE
+  SOMEWHAT_ACCURATE
+  INACCURATE
+  VERY_INSIGHTFUL
+  NOT_MEANINGFUL
+}
+
+enum NotificationChannel {
+  EMAIL
+  WEBHOOK
+  SLACK
+  DISCORD
+  IN_APP
+}
+
+enum ExportFormat {
+  JSON
+  CSV
+  MARKDOWN
+  PDF
 }
 
 // Represents a cluster of related events showing synchronicity
@@ -49,15 +113,22 @@ model SynchronicityCluster {
   themeKeywords         Json     // Array of dominant themes/symbols in this cluster
   score                 Float    // Synchronicity score (0-1)
   summary               String?  @db.Text // Optional LLM-generated summary
+  status                ClusterStatus @default(ACTIVE)
+  viewCount             Int      @default(0)
 
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
   // Relations
+  community             Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
   links                 SynchronicityLink[]
+  feedback              ClusterFeedback[]
+  tags                  ClusterTag[]
+  exports               ClusterExport[]
 
   @@index([communityId, createdAt(sort: Desc)])
   @@index([score(sort: Desc)])
+  @@index([status])
   @@map("synchronicity_clusters")
 }
 
@@ -78,4 +149,126 @@ model SynchronicityLink {
   @@index([clusterId])
   @@index([symbolEventId])
   @@map("synchronicity_links")
+}
+
+// Curated symbol definitions and meanings
+model SymbolDefinition {
+  id                    String   @id @default(cuid())
+  communityId           String
+  symbol                String   // e.g., "moon", "threshold", "number:3"
+  category              String?  // e.g., "celestial", "transition", "numerology"
+  meaning               String   @db.Text
+  culturalContext       String?  @db.Text
+  relatedSymbols        Json     @default("[]") // Array of related symbol names
+  usageCount            Int      @default(0)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  createdBy             String?  // User ID who created this definition
+
+  // Relations
+  community             Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([communityId, symbol])
+  @@index([category])
+  @@map("symbol_definitions")
+}
+
+// User feedback on detected clusters
+model ClusterFeedback {
+  id                    String   @id @default(cuid())
+  clusterId             String
+  feedbackType          FeedbackType
+  rating                Int?     // 1-5 rating
+  comment               String?  @db.Text
+  insights              Json?    // Structured insights
+  userId                String?  // ID of user providing feedback
+
+  createdAt             DateTime @default(now())
+
+  // Relations
+  cluster               SynchronicityCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@index([clusterId])
+  @@index([feedbackType])
+  @@map("cluster_feedback")
+}
+
+// User-generated tags for clusters
+model ClusterTag {
+  id                    String   @id @default(cuid())
+  clusterId             String
+  tag                   String
+  userId                String?
+
+  createdAt             DateTime @default(now())
+
+  // Relations
+  cluster               SynchronicityCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, tag])
+  @@index([tag])
+  @@map("cluster_tags")
+}
+
+// Notification rules for alerting on patterns
+model NotificationRule {
+  id                    String   @id @default(cuid())
+  communityId           String
+  name                  String
+  enabled               Boolean  @default(true)
+  minScore              Float    @default(0.7) // Minimum synchronicity score to trigger
+  requiredSymbols       Json     @default("[]") // Array of symbols that must be present
+  channel               NotificationChannel
+  destination           String   // Email, webhook URL, etc.
+  metadata              Json     @default("{}")
+
+  lastTriggered         DateTime?
+  triggerCount          Int      @default(0)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  community             Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@index([communityId, enabled])
+  @@map("notification_rules")
+}
+
+// Time-series analytics snapshots
+model AnalyticsSnapshot {
+  id                    String   @id @default(cuid())
+  communityId           String
+  snapshotDate          DateTime
+  totalEvents           Int
+  totalClusters         Int
+  avgClusterScore       Float
+  topSymbols            Json     // Top N symbols for this period
+  metrics               Json     // Additional metrics
+
+  createdAt             DateTime @default(now())
+
+  @@unique([communityId, snapshotDate])
+  @@index([snapshotDate])
+  @@map("analytics_snapshots")
+}
+
+// Tracked cluster exports
+model ClusterExport {
+  id                    String   @id @default(cuid())
+  clusterId             String
+  format                ExportFormat
+  fileUrl               String?  // Where the export is stored
+  metadata              Json     @default("{}")
+  exportedBy            String?  // User ID
+
+  createdAt             DateTime @default(now())
+
+  // Relations
+  cluster               SynchronicityCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+
+  @@index([clusterId])
+  @@index([format])
+  @@map("cluster_exports")
 }
